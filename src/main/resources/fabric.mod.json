@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "dianasim",
+  "version": "${version}",
+  "name": "diana-sim",
+  "description": "Simulates the Mythological Ritual for testing a client against it.",
+  "license": "MIT",
+  "environment": "*",
+  "accessWidener": "dianasim.accesswidener",
+  "mixins": ["dianasim.mixins.json"],
+  "entrypoints": { "main": ["dev.dianasim.DianaSim"] },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.2",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

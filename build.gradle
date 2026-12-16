@@ -1,0 +1,98 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'java'
+}
+
+version = "${project.mod_version}-${project.minecraft_version}"
+base { archivesName = "diana-sim" }
+
+loom {
+    accessWidenerPath = file("src/main/resources/dianasim.accesswidener")
+}
+
+fabricApi {
+    configureTests {
+        createSourceSet = true
+        modId = "dianasim-test"
+        enableGameTests = true
+        enableClientGameTests = true
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+}
+
+processResources {
+    inputs.property "version", project.version
+    filesMatching("fabric.mod.json") { expand "version": project.version }
+    from("data") { into "dianasim" }
+}
+
+// The test solves the spade trail with ArnoldFill's own solver, copied at build time so that it is
+// always the current one.
+def clientSolver = tasks.register('clientSolver', Copy) {
+    from "${project.arnoldfill_dir}/src/main/java/com/arnoldfill/managers/SpadeCurve.java"
+    into layout.buildDirectory.dir("clientSolver/com/arnoldfill/managers")
+}
+sourceSets.gametest.java.srcDir(layout.buildDirectory.dir("clientSolver"))
+tasks.named('compileGametestJava') { dependsOn clientSolver }
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 25
+    options.encoding = "UTF-8"
+}
+
+// run/world is a working copy; delete it to get the recorded Hub back.
+tasks.register('prepareServer') {
+    def template = file("world-template")
+    def defaults = file("server.properties")
+    def run = file("run")
+    doLast {
+        if (!new File(run, "world/level.dat").exists()) {
+            ant.copy(todir: new File(run, "world")) { fileset(dir: template) }
+        }
+        if (!new File(run, "server.properties").exists()) ant.copy(file: defaults, todir: run)
+    }
+}
+tasks.named('runServer') { dependsOn 'prepareServer' }
+
+tasks.named('runClientGameTest') {
+    systemProperty "dianasim.template", file("world-template").absolutePath
+    // -Ponly=SboTest runs one of the tests.
+    if (project.hasProperty("only")) systemProperty "dianasim.only", project.property("only")
+    // -Psize=1920x1080: the window size, for screenshots (Fabric's test window is small by default).
+    if (project.hasProperty("size")) {
+        def (w, h) = project.property("size").toString().split("x")
+        args "--width", w, "--height", h
+    }
+
+    // -Psbo=<folder with the SBO and fabric-language-kotlin jars>: also checks what SBO sees
+    withSbo(it)
+}
+
+// -Psbo: SBO loaded too. All its connections go to a proxy that isn't there, so nothing reaches its servers.
+def withSbo(task) {
+    if (!project.hasProperty("sbo")) return
+    def jars = fileTree(project.property("sbo")) { include "SBO-*.jar", "fabric-language-kotlin-*.jar" }.files
+    task.systemProperty "fabric.addMods", jars*.absolutePath.join(File.pathSeparator)
+    task.systemProperty "socksProxyHost", "127.0.0.1"
+    task.systemProperty "socksProxyPort", "9"
+    // Java's own HttpClient, which SBO uses, ignores a SOCKS proxy and would connect directly.
+    for (scheme in ["http", "https"]) {
+        task.systemProperty "${scheme}.proxyHost", "127.0.0.1"
+        task.systemProperty "${scheme}.proxyPort", "9"
+    }
+}
+
+// A client to play in by hand: the recorded Hub as the singleplayer world "dianasim", with -Psbo also SBO
+tasks.named('runClient') {
+    def template = file("world-template")
+    def saves = file("run/saves/dianasim")
+    doFirst {
+        if (!new File(saves, "level.dat").exists()) ant.copy(todir: saves) { fileset(dir: template) }
+    }
+    withSbo(it)
+}
